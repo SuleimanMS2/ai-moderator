@@ -1,5 +1,6 @@
 """Точка входа: FastAPI-приложение."""
 
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -36,5 +37,7 @@ def admin_page():
 
 
 # Фронтенд (панель модератора и админка): статические файлы из public/.
+# На Vercel папку public/ раздаёт CDN, поэтому монтируем только локально.
 # Подключаем последним, чтобы маршруты /api имели приоритет.
-app.mount("/", StaticFiles(directory=PUBLIC, html=True), name="public")
+if not os.getenv("VERCEL"):
+    app.mount("/", StaticFiles(directory=PUBLIC, html=True), name="public")

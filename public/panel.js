@@ -90,23 +90,28 @@ createApp({
       this.scheduleStats();
     },
 
-    // ---- Реальное время: WebSocket, а если он недоступен (например, на Vercel), опрос ----
+    // ---- Реальное время: WebSocket, а если он недоступен, опрос сервера каждые 2 секунды ----
     connectWs() {
       const proto = location.protocol === 'https:' ? 'wss' : 'ws';
       const ws = new WebSocket(`${proto}://${location.host}/api/ws/streams/${this.streamId}`);
       let opened = false;
-      ws.onopen = () => { opened = true; this.mode = 'ws'; this.stopPolling(); };
+      ws.onopen = () => {
+        opened = true; this.mode = 'ws';
+        // Страховка: если сервер запущен в нескольких экземплярах (Vercel), событие из
+        // другого экземпляра сюда не придёт. Поэтому изредка сверяемся с базой.
+        this.stopPolling(); this.startPolling(10000);
+      };
       ws.onmessage = (e) => this.upsert(JSON.parse(e.data).data);
       ws.onclose = () => {
         if (this.ws !== ws) return;  // закрыли сами при смене эфира
         this.mode = 'poll';
-        this.startPolling();
+        this.stopPolling(); this.startPolling(2000);
         if (opened) setTimeout(() => this.ws === ws && this.connectWs(), 3000);  // пробуем переподключиться
       };
       this.ws = ws;
     },
-    startPolling() {
-      if (!this.pollTimer) this.pollTimer = setInterval(() => this.loadMessages().catch(() => {}), 2000);
+    startPolling(ms) {
+      if (!this.pollTimer) this.pollTimer = setInterval(() => this.loadMessages().catch(() => {}), ms);
     },
     stopPolling() { clearInterval(this.pollTimer); this.pollTimer = null; },
     closeLive() {
