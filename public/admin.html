@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Админ-панель · AI-модератор эфиров</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700;800&family=Red+Hat+Text:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+<style>
+.login{max-width:380px;margin:12vh auto;display:flex;flex-direction:column;gap:10px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
+.body{padding:12px 14px}
+/* График: одна серия, тонкие столбцы со скруглённым верхом, 2px зазор */
+.chart{display:flex;align-items:flex-end;gap:2px;height:160px;border-bottom:1px solid var(--line);padding-top:8px}
+.bar{flex:1;position:relative;height:100%;display:flex;align-items:flex-end;cursor:default}
+.bar i{display:block;width:100%;background:var(--teal);border-radius:4px 4px 0 0;min-height:1px}
+.bar:hover i,.bar:focus i{background:#7fd6da}
+.bar .tip{display:none;position:absolute;bottom:calc(100% + 4px);left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);font-size:12px;font-weight:700;padding:3px 7px;border-radius:6px;white-space:nowrap;z-index:2}
+.bar:hover .tip,.bar:focus .tip{display:block}
+.axis{display:flex;justify-content:space-between;color:var(--mute);font-size:12px;margin-top:4px}
+.hrow{display:grid;grid-template-columns:110px 1fr 44px;gap:8px;align-items:center;margin:6px 0;font-size:14px}
+.hbar{height:12px;background:var(--panel2);border-radius:4px;overflow:hidden}
+.hbar i{display:block;height:100%;background:var(--blue);border-radius:0 4px 4px 0}
+.hrow b{text-align:right}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line)}
+th{color:var(--mute);font-weight:500}
+td.num,th.num{text-align:right}
+.words{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 2px}
+.word{display:inline-flex;align-items:center;gap:6px;background:var(--panel2);border:1px solid var(--line);border-radius:20px;padding:2px 4px 2px 10px;font-size:13px}
+.word button{border:0;background:transparent;color:var(--mute);cursor:pointer;font-size:15px;line-height:1;padding:2px 6px;border-radius:10px}
+.word button:hover{color:var(--red)}
+.cat{color:var(--mute);font-size:13px;margin-top:10px;font-weight:700}
+</style>
+</head>
+<body>
+<div id="app" v-cloak>
+  <form class="login band" v-if="!data" @submit.prevent="login">
+    <h1>Админ-панель</h1>
+    <p class="sub">Статистика сервиса и стоп-слова. Пароль задаётся переменной ADMIN_TOKEN.</p>
+    <label class="sr" for="token">Пароль</label>
+    <input id="token" type="password" v-model="token" placeholder="Пароль администратора" required>
+    <button class="btn" type="submit">Войти</button>
+    <p class="sub" v-if="error" role="alert">{{ error }}</p>
+    <a href="/">← Панель модератора</a>
+  </form>
+
+  <template v-else>
+    <header class="band top">
+      <div>
+        <h1>Админ-панель</h1>
+        <p class="sub">Обновляется каждые 10 секунд · модель: {{ data.model }} · ключ на сервере: {{ data.ai_enabled_on_server ? 'есть' : 'нет' }}</p>
+      </div>
+      <div class="ctrl">
+        <a class="btn ghost" href="/" style="display:inline-flex;align-items:center;text-decoration:none">Панель модератора</a>
+        <button class="btn ghost" type="button" @click="logout">Выйти</button>
+      </div>
+    </header>
+
+    <div class="figs">
+      <div class="fig"><b>{{ data.users.online }}</b><span>онлайн сейчас</span></div>
+      <div class="fig"><b>{{ data.users.total }}</b><span>пользователей всего</span></div>
+      <div class="fig"><b>{{ data.users.new_today }}</b><span>новых за сутки</span></div>
+      <div class="fig"><b>{{ data.messages.total }}</b><span>сообщений · {{ data.messages.today }} за сутки</span></div>
+      <div class="fig"><b class="c-hide">{{ data.messages.hidden }}</b><span>скрыто</span></div>
+      <div class="fig"><b class="c-escalate">{{ data.messages.escalated }}</b><span>модератору · {{ data.messages.pending }} ждут</span></div>
+      <div class="fig"><b class="c-ai">{{ data.messages.by_ai }}</b><span>проверено ИИ · {{ data.messages.by_rules }} правилами</span></div>
+      <div class="fig"><b>{{ agreement }}</b><span>модератор согласен с автоматикой</span></div>
+    </div>
+
+    <main class="band cards">
+      <section class="col">
+        <div class="ch"><h2>Сообщения за 24 часа</h2><span class="cnt">макс. {{ maxHour }} в час</span></div>
+        <div class="body">
+          <div class="chart" role="img" :aria-label="'Сообщений по часам за сутки: ' + data.hourly.join(', ')">
+            <div class="bar" v-for="(n, i) in data.hourly" :key="i" tabindex="0">
+              <i :style="{height: (n / maxHour * 100) + '%'}"></i>
+              <span class="tip">{{ hourLabel(i) }}: {{ n }}</span>
+            </div>
+          </div>
+          <div class="axis"><span>24 ч назад</span><span>12 ч назад</span><span>сейчас</span></div>
+        </div>
+      </section>
+
+      <section class="col">
+        <div class="ch"><h2>Нарушения по типам</h2></div>
+        <div class="body">
+          <div class="hrow" v-for="c in categories" :key="c.key">
+            <span>{{ c.label }}</span>
+            <span class="hbar"><i :style="{width: (c.count / maxCategory * 100) + '%'}"></i></span>
+            <b>{{ c.count }}</b>
+          </div>
+        </div>
+      </section>
+
+      <section class="col">
+        <div class="ch"><h2>Чаще всего срабатывали слова</h2></div>
+        <div class="body">
+          <p class="empty" v-if="!data.top_words.length">Стоп-слова ещё не срабатывали</p>
+          <table v-else>
+            <thead><tr><th>Слово</th><th class="num">Раз</th></tr></thead>
+            <tbody><tr v-for="w in data.top_words" :key="w.word"><td>{{ w.word }}</td><td class="num">{{ w.count }}</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="col">
+        <div class="ch"><h2>Эфиры</h2><span class="cnt">{{ data.streams.length }}</span></div>
+        <div class="body">
+          <table>
+            <thead><tr><th>Эфир</th><th class="num">Сообщений</th><th class="num">Последнее</th></tr></thead>
+            <tbody>
+              <tr v-for="s in data.streams" :key="s.id">
+                <td>{{ s.title }}</td><td class="num">{{ s.messages }}</td>
+                <td class="num">{{ s.last_message_at ? new Date(s.last_message_at).toLocaleString('ru-RU') : '—' }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="col" style="grid-column:1/-1">
+        <div class="ch"><h2>Стоп-слова для проверки по правилам</h2><span class="cnt">{{ words.length }}</span></div>
+        <div class="body">
+          <p class="sub">Слово ищется как начало слова: «идиот» найдёт и «идиоты». Изменения сразу работают в проверке.</p>
+          <template v-for="(label, key) in WORD_CATEGORY" :key="key">
+            <div class="cat">{{ label }}</div>
+            <div class="words">
+              <span class="word" v-for="w in words.filter(x => x.category === key)" :key="w.id">
+                {{ w.word }}<button type="button" :aria-label="'Удалить ' + w.word" @click="removeWord(w)">×</button>
+              </span>
+            </div>
+          </template>
+          <form class="row" style="margin-top:14px" @submit.prevent="addWord">
+            <label class="sr" for="nw">Новое слово</label>
+            <input id="nw" v-model="newWord.word" placeholder="Новое слово" minlength="2" maxlength="100" required>
+            <label class="sr" for="nc">Категория</label>
+            <select id="nc" v-model="newWord.category">
+              <option v-for="(label, key) in WORD_CATEGORY" :key="key" :value="key">{{ label }}</option>
+            </select>
+            <button class="btn sm" type="submit">Добавить</button>
+          </form>
+        </div>
+      </section>
+    </main>
+  </template>
+
+  <div class="toast" role="status" v-if="toast">{{ toast }}</div>
+</div>
+
+<script src="https://unpkg.com/vue@3.5/dist/vue.global.prod.js"></script>
+<script src="/api.js"></script>
+<script src="/admin.js"></script>
+</body>
+</html>

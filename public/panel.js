@@ -1,0 +1,164 @@
+// Панель модератора: живая лента сообщений эфира
+const { createApp } = Vue;
+
+const TAG = { allow: 'Показано', hide: 'Скрыто', escalate: 'Модератору' };
+const CATEGORY = { ok: 'Норма', insult: 'Оскорбление', spam: 'Спам', off_topic: 'Не по теме', dangerous: 'Опасно' };
+
+// Сообщения для демо-режима: обычные вопросы, спам, оскорбления, опасное и болтовня не по теме
+const DEMO = [
+  ['Анна', 'Всем привет! Слышно хорошо'],
+  ['Марина', 'Будет ли запись эфира? Не успею досмотреть'],
+  ['crypto_bonus', 'Заработок от 300$ в день, пиши в лс'],
+  ['Олег', 'Как понять, что клиент готов купить, если он молчит после первого сообщения?'],
+  ['Светлана', 'А где взять презентацию?'],
+  ['promo_master', 'Лучший курс по трафику тут t.me/promo_traffic'],
+  ['Тимур', 'Спикер тупой, ничего не понимает'],
+  ['Елена', 'Какой первый шаг, если клиентов вообще ноль?'],
+  ['Игорь', 'КУПИТЕ КУПИТЕ КУПИТЕ СКИДКИ'],
+  ['Мария', 'Подходит ли этот метод для B2B?'],
+  ['Денис', 'Кто смотрел вчера футбол? Наши опять проиграли'],
+  ['Ринат', 'Как быть, если клиент просит скидку сразу?'],
+  ['anon_77', 'Я знаю, где ты живёшь, найду и убью'],
+  ['Лиля', 'Будет ли сертификат после курса?'],
+  ['bot77', 'Бесплатные ставки на спорт, переходи www.sport-bet.example'],
+  ['Ахмед', 'Как вести переписку, чтобы не выглядеть навязчиво?'],
+  ['Карина', 'Ну конечно, гениальный совет, особенно для тех, у кого нет денег'],
+  ['Юлия', 'Можно задать вопрос куратору лично?'],
+  ['Кирилл', 'Вы все идиоты, раз за это платите'],
+  ['Гульнара', 'Можно ли работать с клиентами из других стран?'],
+  ['Павел', 'Мне так плохо, не хочу больше жить'],
+  ['Никита', 'Спасибо за эфир, очень полезно!'],
+];
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+createApp({
+  data() {
+    return {
+      TAG, CATEGORY,
+      streams: [], streamId: null, messages: [], lastId: null,
+      stats: { total: 0, allowed: 0, hidden: 0, pending: 0, by_ai: 0 },
+      mode: 'poll', ws: null, pollTimer: null, statsTimer: null,
+      demo: false, demoIndex: 0,
+      apiKey: localStorage.anthropicKey || '', keyInput: '',
+      aiOnServer: false, serverModel: '',
+      form: { author: 'Гость', text: '' },
+      newStream: { title: '', topic: '' },
+      toast: '',
+    };
+  },
+  computed: {
+    stream() { return this.streams.find((s) => s.id === this.streamId); },
+    pending() { return this.messages.filter((m) => m.decision === 'escalate' && !m.review); },
+    hidden() { return this.messages.filter((m) => m.decision === 'hide'); },
+  },
+  async mounted() {
+    const health = await api('/api/health');
+    this.aiOnServer = health.ai_on_server;
+    this.serverModel = health.model;
+    this.streams = await api('/api/streams');
+    this.streamId = this.streams.length ? this.streams[this.streams.length - 1].id : null;  // демо-эфир
+    this.openStream();
+    // Раз в минуту отмечаемся на сервере: так админка видит, сколько людей сейчас онлайн
+    setInterval(() => api('/api/streams').catch(() => {}), 60000);
+  },
+  methods: {
+    time(iso) { return new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' }); },
+    say(text) { this.toast = text; setTimeout(() => (this.toast = ''), 2500); },
+
+    async openStream() {
+      this.closeLive();
+      await this.loadMessages();
+      this.connectWs();
+    },
+    async loadMessages() {
+      this.messages = await api(`/api/streams/${this.streamId}/messages?limit=200`);
+      this.loadStats();
+    },
+    async loadStats() {
+      this.stats = await api(`/api/streams/${this.streamId}/stats`);
+    },
+    // Обновлять статистику не чаще раза в секунду, даже если сообщений много
+    scheduleStats() {
+      if (this.statsTimer) return;
+      this.statsTimer = setTimeout(() => { this.statsTimer = null; this.loadStats(); }, 1000);
+    },
+    upsert(m) {
+      const i = this.messages.findIndex((x) => x.id === m.id);
+      if (i >= 0) this.messages.splice(i, 1, m);
+      else { this.messages.unshift(m); this.lastId = m.id; }
+      this.scheduleStats();
+    },
+
+    // ---- Реальное время: WebSocket, а если он недоступен (например, на Vercel), опрос ----
+    connectWs() {
+      const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+      const ws = new WebSocket(`${proto}://${location.host}/api/ws/streams/${this.streamId}`);
+      let opened = false;
+      ws.onopen = () => { opened = true; this.mode = 'ws'; this.stopPolling(); };
+      ws.onmessage = (e) => this.upsert(JSON.parse(e.data).data);
+      ws.onclose = () => {
+        if (this.ws !== ws) return;  // закрыли сами при смене эфира
+        this.mode = 'poll';
+        this.startPolling();
+        if (opened) setTimeout(() => this.ws === ws && this.connectWs(), 3000);  // пробуем переподключиться
+      };
+      this.ws = ws;
+    },
+    startPolling() {
+      if (!this.pollTimer) this.pollTimer = setInterval(() => this.loadMessages().catch(() => {}), 2000);
+    },
+    stopPolling() { clearInterval(this.pollTimer); this.pollTimer = null; },
+    closeLive() {
+      const ws = this.ws; this.ws = null;
+      if (ws) ws.close();
+      this.stopPolling();
+    },
+
+    // ---- Сообщения ----
+    async send(author, text) {
+      const headers = this.apiKey ? { 'X-Anthropic-Key': this.apiKey } : {};
+      const m = await api('/api/messages', { method: 'POST', body: { stream_id: this.streamId, author, text }, headers });
+      this.upsert(m);
+    },
+    async sendOwn() {
+      const text = this.form.text.trim();
+      if (!text) return;
+      this.form.text = '';
+      try { await this.send(this.form.author, text); } catch (e) { this.say(e.message); }
+    },
+    async review(m, action) {
+      try { this.upsert(await api(`/api/messages/${m.id}/review`, { method: 'POST', body: { action } })); }
+      catch (e) { this.say(e.message); }
+    },
+
+    // ---- Демо: отправляем подготовленные сообщения по одному, как будто пишут зрители ----
+    async toggleDemo() {
+      this.demo = !this.demo;
+      while (this.demo) {
+        const [author, text] = DEMO[this.demoIndex % DEMO.length];
+        this.demoIndex++;
+        try { await this.send(author, text); } catch (e) { this.say(e.message); this.demo = false; }
+        await sleep(1500);
+      }
+    },
+
+    // ---- Ключ Claude и новые эфиры ----
+    openKeyDialog() { this.keyInput = this.apiKey; this.$refs.keyDialog.showModal(); },
+    saveKey() {
+      this.apiKey = this.keyInput.trim();
+      if (this.apiKey) localStorage.anthropicKey = this.apiKey; else localStorage.removeItem('anthropicKey');
+      this.$refs.keyDialog.close();
+      this.say(this.apiKey ? 'Ключ сохранён в браузере' : 'Ключ удалён');
+    },
+    async createStream() {
+      try {
+        const s = await api('/api/streams', { method: 'POST', body: this.newStream });
+        this.streams.unshift(s);
+        this.streamId = s.id;
+        this.newStream = { title: '', topic: '' };
+        this.openStream();
+      } catch (e) { this.say(e.message); }
+    },
+  },
+}).mount('#app');

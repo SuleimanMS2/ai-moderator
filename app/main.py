@@ -30,14 +30,11 @@ def health():
     return {"status": "ok", "ai_on_server": bool(settings.anthropic_api_key), "model": settings.moderator_model}
 
 
-@app.get("/", include_in_schema=False)
-def panel():
-    return FileResponse(PUBLIC / "index.html")
-
-
 @app.get("/admin", include_in_schema=False)
 def admin_page():
     return FileResponse(PUBLIC / "admin.html")
 
 
-app.mount("/static", StaticFiles(directory=PUBLIC), name="static")
+# Фронтенд (панель модератора и админка): статические файлы из public/.
+# Подключаем последним, чтобы маршруты /api имели приоритет.
+app.mount("/", StaticFiles(directory=PUBLIC, html=True), name="public")

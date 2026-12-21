@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI-модератор эфиров</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700;800&family=Red+Hat+Text:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+<style>
+.grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr);gap:14px}
+@media(max-width:1000px){.grid{grid-template-columns:1fr 1fr}.grid .col:first-child{grid-column:1/-1}}
+@media(max-width:640px){.grid{grid-template-columns:1fr}}
+.feed{overflow-y:auto;height:min(560px,62vh);padding:10px;display:flex;flex-direction:column;gap:8px}
+.msg{background:var(--panel2);border:1px solid var(--line);border-left:4px solid var(--teal);border-radius:10px;padding:8px 11px}
+.msg.d-hide{border-left-color:var(--red)}.msg.d-escalate{border-left-color:var(--yel)}
+.msg.hidden .tx{text-decoration:line-through;color:var(--mute)}
+.msg.new{animation:flash 1.2s ease-out}
+@keyframes flash{from{background:#2a3a80}to{background:var(--panel2)}}
+@media(prefers-reduced-motion:reduce){.msg.new{animation:none}}
+.mh{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline}
+.mh time{color:var(--mute);font-size:12px}
+.tag{margin-left:auto;font-size:12px;font-weight:700;white-space:nowrap}
+.d-allow .tag{color:var(--teal)}.d-hide .tag{color:var(--red)}.d-escalate .tag{color:var(--yel)}
+.tx{margin:2px 0;overflow-wrap:anywhere}
+.why{color:var(--mute);font-size:13px;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
+.by{font-size:11px;font-weight:700;border:1px solid var(--line);border-radius:6px;padding:0 6px}
+.by.ai{color:var(--blue);border-color:var(--blue)}
+.acts{display:flex;gap:6px;margin-top:6px}
+.reviewed{font-size:12px;color:var(--mute)}
+.say{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line)}
+.say input[name=author]{width:110px}.say input[name=text]{flex:1}
+</style>
+</head>
+<body>
+<div id="app" v-cloak>
+  <header class="band top">
+    <div>
+      <h1>AI-модератор эфиров</h1>
+      <p class="sub">{{ stream ? stream.title : 'Загрузка…' }}</p>
+    </div>
+    <div class="ctrl">
+      <label class="sr" for="stream">Эфир</label>
+      <select id="stream" v-model.number="streamId" @change="openStream">
+        <option v-for="s in streams" :key="s.id" :value="s.id">{{ s.title }}</option>
+      </select>
+      <button class="btn ghost" type="button" @click="$refs.newStream.showModal()">Новый эфир</button>
+      <span class="chip" :class="mode === 'ws' ? 'ok' : 'warn'" :title="mode === 'ws' ? 'События приходят по WebSocket' : 'WebSocket недоступен, панель опрашивает сервер'">
+        <i></i>{{ mode === 'ws' ? 'WebSocket' : 'Опрос каждые 2 с' }}
+      </span>
+      <button class="btn ghost" type="button" @click="openKeyDialog">{{ apiKey ? 'Claude: свой ключ' : 'Подключить Claude' }}</button>
+      <button class="btn" :class="{on: demo}" type="button" @click="toggleDemo">{{ demo ? 'Остановить демо' : 'Запустить демо' }}</button>
+    </div>
+  </header>
+
+  <p class="note">
+    <template v-if="apiKey"><b>Проверка: Claude ({{ serverModel }}).</b> ИИ понимает смысл, сарказм и уход от темы. Если Claude недоступен, сообщения проверяют правила.</template>
+    <template v-else-if="aiOnServer"><b>Проверка: Claude на сервере ({{ serverModel }}).</b> Можно подключить и свой ключ.</template>
+    <template v-else><b>Проверка: правила (стоп-слова, ссылки, капс, флуд).</b> С ключом Claude модерация станет точнее: ИИ понимает смысл, сарказм и уход от темы.</template>
+  </p>
+
+  <div class="figs">
+    <div class="fig"><b>{{ stats.total }}</b><span>сообщений</span></div>
+    <div class="fig"><b class="c-allow">{{ stats.allowed }}</b><span>показано</span></div>
+    <div class="fig"><b class="c-hide">{{ stats.hidden }}</b><span>скрыто</span></div>
+    <div class="fig"><b class="c-escalate">{{ stats.pending }}</b><span>ждут модератора</span></div>
+    <div class="fig"><b class="c-ai">{{ stats.by_ai }}</b><span>проверено ИИ</span></div>
+  </div>
+
+  <main class="band">
+    <div class="grid">
+      <section class="col" aria-labelledby="h-feed">
+        <div class="ch"><h2 id="h-feed">Чат эфира</h2><span class="cnt">{{ messages.length }}</span></div>
+        <div class="feed" aria-live="polite">
+          <p class="empty" v-if="!messages.length">Сообщений пока нет. Нажмите «Запустить демо» или напишите ниже.</p>
+          <article v-for="m in messages" :key="m.id" class="msg" :class="['d-' + m.decision, {hidden: !m.visible, new: m.id === lastId}]">
+            <div class="mh"><b>{{ m.author }}</b><time>{{ time(m.created_at) }}</time><span class="tag">{{ TAG[m.decision] }}</span></div>
+            <p class="tx">{{ m.text }}</p>
+            <div class="why">
+              <span class="by" :class="m.checked_by">{{ m.checked_by === 'ai' ? 'ИИ' : 'Правила' }}</span>
+              <span>{{ m.reason }}</span><span>· {{ Math.round(m.confidence * 100) }}%</span>
+            </div>
+            <div class="acts" v-if="!m.review">
+              <button class="btn sm ghost" type="button" v-if="!m.visible" @click="review(m, 'approve')">Показать</button>
+              <button class="btn sm ghost" type="button" v-if="m.visible" @click="review(m, 'reject')">Скрыть</button>
+            </div>
+            <p class="reviewed" v-else>Модератор: {{ m.review === 'approved' ? 'показано' : 'скрыто' }}</p>
+          </article>
+        </div>
+        <form class="say" @submit.prevent="sendOwn">
+          <label class="sr" for="author">Имя</label>
+          <input id="author" name="author" v-model="form.author" maxlength="100" required>
+          <label class="sr" for="text">Сообщение</label>
+          <input id="text" name="text" v-model="form.text" maxlength="2000" placeholder="Напишите как зритель" required>
+          <button class="btn sm" type="submit">Отправить</button>
+        </form>
+      </section>
+
+      <section class="col" aria-labelledby="h-pending">
+        <div class="ch"><h2 id="h-pending">Ждут решения</h2><span class="cnt">{{ pending.length }}</span></div>
+        <div class="feed">
+          <p class="empty" v-if="!pending.length">Спорных сообщений нет</p>
+          <article v-for="m in pending" :key="m.id" class="msg d-escalate">
+            <div class="mh"><b>{{ m.author }}</b><time>{{ time(m.created_at) }}</time></div>
+            <p class="tx">{{ m.text }}</p>
+            <div class="why"><span>{{ m.reason }}</span></div>
+            <div class="acts">
+              <button class="btn sm" type="button" @click="review(m, 'approve')">Показать</button>
+              <button class="btn sm ghost" type="button" @click="review(m, 'reject')">Скрыть</button>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="col" aria-labelledby="h-hidden">
+        <div class="ch"><h2 id="h-hidden">Скрыто автоматически</h2><span class="cnt">{{ hidden.length }}</span></div>
+        <div class="feed">
+          <p class="empty" v-if="!hidden.length">Пока ничего не скрыто</p>
+          <article v-for="m in hidden" :key="m.id" class="msg d-hide hidden">
+            <div class="mh"><b>{{ m.author }}</b><span class="tag">{{ CATEGORY[m.category] }}</span></div>
+            <p class="tx">{{ m.text }}</p>
+            <div class="acts" v-if="!m.review">
+              <button class="btn sm ghost" type="button" @click="review(m, 'approve')">Ошибка, показать</button>
+              <button class="btn sm ghost" type="button" @click="review(m, 'reject')">Верно</button>
+            </div>
+            <p class="reviewed" v-else>Модератор: {{ m.review === 'approved' ? 'показано' : 'подтвердил' }}</p>
+          </article>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <p class="band foot">Демо: сообщения и имена вымышлены. API: <a href="/docs">/docs</a> · Статистика сервиса: <a href="/admin">админ-панель</a></p>
+
+  <dialog ref="keyDialog">
+    <form method="dialog" @submit="saveKey">
+      <h2>Свой ключ Claude</h2>
+      <p class="sub">Ключ хранится только в этом браузере. Он уходит на сервер вместе с каждым сообщением и нигде не сохраняется. Без ключа работают правила.</p>
+      <label for="key">ANTHROPIC_API_KEY</label>
+      <input id="key" type="password" v-model="keyInput" placeholder="sk-ant-…" autocomplete="off">
+      <div class="row" style="margin-top:14px">
+        <button class="btn" type="submit">Сохранить</button>
+        <button class="btn ghost" type="button" @click="keyInput = ''; saveKey()">Удалить ключ</button>
+        <button class="btn ghost" type="button" @click="$refs.keyDialog.close()">Отмена</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog ref="newStream">
+    <form method="dialog" @submit="createStream">
+      <h2>Новый эфир</h2>
+      <label for="ns-title">Название</label>
+      <input id="ns-title" v-model="newStream.title" maxlength="200" required>
+      <label for="ns-topic">Тема (по ней ИИ понимает, что сообщение не по теме)</label>
+      <textarea id="ns-topic" v-model="newStream.topic" rows="3" maxlength="2000"></textarea>
+      <div class="row" style="margin-top:14px">
+        <button class="btn" type="submit">Создать</button>
+        <button class="btn ghost" type="button" @click="$refs.newStream.close()">Отмена</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" role="status" v-if="toast">{{ toast }}</div>
+</div>
+
+<script src="https://unpkg.com/vue@3.5/dist/vue.global.prod.js"></script>
+<script src="/api.js"></script>
+<script src="/panel.js"></script>
+</body>
+</html>
