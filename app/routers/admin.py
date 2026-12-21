@@ -71,6 +71,8 @@ def overview(db: Session = Depends(get_db)):
     return {
         "users": {
             "total": count(Client.id),
+            "panel": count(Client.id, Client.kind == "panel"),
+            "api": count(Client.id, Client.kind == "api"),
             "online": count(Client.id, Client.last_seen >= now - timedelta(minutes=2)),
             "new_today": count(Client.id, Client.first_seen >= day_ago),
             "websocket_connections": manager.count(),
@@ -97,6 +99,86 @@ def overview(db: Session = Depends(get_db)):
         ],
         "ai_enabled_on_server": bool(settings.anthropic_api_key),
         "model": settings.moderator_model,
+    }
+
+
+@router.get("/visitors")
+def visitors(db: Session = Depends(get_db)):
+    """Все посетители, последние сверху: сколько и как они пробовали сервис."""
+    clients = db.scalars(select(Client).order_by(Client.last_seen.desc()).limit(200)).all()
+
+    # Сообщения каждого посетителя по источнику: {(client_id, source): количество}
+    by_source = {
+        (cid, src): n
+        for cid, src, n in db.execute(
+            select(Message.client_id, Message.source, func.count(Message.id)).group_by(Message.client_id, Message.source)
+        )
+    }
+    by_ai = dict(
+        db.execute(
+            select(Message.client_id, func.count(Message.id)).where(Message.checked_by == "ai").group_by(Message.client_id)
+        ).all()
+    )
+    reviews = dict(
+        db.execute(
+            select(Message.reviewed_by, func.count(Message.id))
+            .where(Message.reviewed_by.is_not(None))
+            .group_by(Message.reviewed_by)
+        ).all()
+    )
+    streams = dict(
+        db.execute(
+            select(Stream.created_by, func.count(Stream.id))
+            .where(Stream.created_by.is_not(None))
+            .group_by(Stream.created_by)
+        ).all()
+    )
+
+    return [
+        {
+            "id": c.id,
+            "kind": c.kind,
+            "user_agent": c.user_agent,
+            "first_seen": c.first_seen.isoformat() + "Z",
+            "last_seen": c.last_seen.isoformat() + "Z",
+            "online": c.last_seen >= utcnow() - timedelta(minutes=2),
+            "demo": by_source.get((c.id, "demo"), 0),
+            "manual": by_source.get((c.id, "panel"), 0),
+            "api": by_source.get((c.id, "api"), 0),
+            "ai_checks": by_ai.get(c.id, 0),
+            "reviews": reviews.get(c.id, 0),
+            "streams_created": streams.get(c.id, 0),
+        }
+        for c in clients
+    ]
+
+
+@router.get("/visitors/{client_id}")
+def visitor_detail(client_id: str, db: Session = Depends(get_db)):
+    """Что именно делал посетитель: его сообщения и его решения как модератора."""
+    client = db.get(Client, client_id)
+    if client is None:
+        raise HTTPException(404, "Посетитель не найден")
+
+    def rows(query):
+        return [
+            {
+                "id": m.id,
+                "author": m.author,
+                "text": m.text,
+                "source": m.source,
+                "decision": m.decision,
+                "category": m.category,
+                "checked_by": m.checked_by,
+                "review": m.review,
+                "created_at": m.created_at.isoformat() + "Z",
+            }
+            for m in db.scalars(query.order_by(Message.id.desc()).limit(100))
+        ]
+
+    return {
+        "messages": rows(select(Message).where(Message.client_id == client_id)),
+        "reviews": rows(select(Message).where(Message.reviewed_by == client_id)),
     }
 
 

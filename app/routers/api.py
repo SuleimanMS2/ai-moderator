@@ -1,8 +1,9 @@
 """Основное API: эфиры, сообщения, решения модератора, статистика, WebSocket."""
 
+import hashlib
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -15,22 +16,38 @@ from app.schemas import MessageIn, MessageOut, ReviewIn, StreamIn, StreamOut, St
 router = APIRouter(prefix="/api")
 
 
+def client_ip(request: Request) -> str:
+    # За прокси (Vercel) настоящий IP приходит в X-Forwarded-For
+    forwarded = request.headers.get("x-forwarded-for", "")
+    return forwarded.split(",")[0].strip() or (request.client.host if request.client else "")
+
+
 def track_client(
+    request: Request,
     x_client_id: str | None = Header(default=None, max_length=64),
     db: Session = Depends(get_db),
-) -> str | None:
-    """Запоминает браузер (id из localStorage), чтобы считать, сколько людей пользуется."""
-    if not x_client_id:
-        return None
+) -> str:
+    """Определяет посетителя, чтобы владелец видел в админке, кто и как пробовал сервис.
+
+    Панель присылает свой id (X-Client-Id из localStorage). У внешних клиентов API
+    (Swagger, curl) его нет: тогда id строится из хэша IP, сам IP не храним.
+    """
+    if x_client_id:
+        client_id, kind = x_client_id, "panel"
+    else:
+        client_id = "api-" + hashlib.sha256(client_ip(request).encode()).hexdigest()[:12]
+        kind = "api"
+
     now = utcnow()
-    client = db.get(Client, x_client_id)
+    client = db.get(Client, client_id)
     if client is None:
-        db.add(Client(id=x_client_id, first_seen=now, last_seen=now))
+        user_agent = request.headers.get("user-agent", "")[:300]
+        db.add(Client(id=client_id, kind=kind, user_agent=user_agent, first_seen=now, last_seen=now))
         db.commit()
     elif now - client.last_seen > timedelta(seconds=30):  # не пишем в базу на каждый запрос
         client.last_seen = now
         db.commit()
-    return x_client_id
+    return client_id
 
 
 def get_stream(db: Session, stream_id: int) -> Stream:
@@ -49,8 +66,8 @@ def list_streams(db: Session = Depends(get_db), _=Depends(track_client)):
 
 
 @router.post("/streams", response_model=StreamOut, status_code=201)
-def create_stream(data: StreamIn, db: Session = Depends(get_db)):
-    stream = Stream(title=data.title, topic=data.topic)
+def create_stream(data: StreamIn, db: Session = Depends(get_db), client_id: str = Depends(track_client)):
+    stream = Stream(title=data.title, topic=data.topic, created_by=client_id)
     db.add(stream)
     db.commit()
     return stream
@@ -63,7 +80,7 @@ def create_stream(data: StreamIn, db: Session = Depends(get_db)):
 async def create_message(
     data: MessageIn,
     db: Session = Depends(get_db),
-    client_id: str | None = Depends(track_client),
+    client_id: str = Depends(track_client),
     x_anthropic_key: str = Header(default=""),
 ):
     """Принимает сообщение из чата эфира, проверяет и сохраняет.
@@ -86,6 +103,7 @@ async def create_message(
         confidence=verdict.confidence,
         checked_by=verdict.checked_by,
         matched_words=",".join(verdict.matched_words),
+        source=data.source,
         client_id=client_id,
     )
     db.add(message)
@@ -113,13 +131,16 @@ def list_messages(
 
 
 @router.post("/messages/{message_id}/review", response_model=MessageOut)
-async def review_message(message_id: int, data: ReviewIn, db: Session = Depends(get_db)):
+async def review_message(
+    message_id: int, data: ReviewIn, db: Session = Depends(get_db), client_id: str = Depends(track_client)
+):
     """Решение модератора: approve показывает сообщение, reject скрывает."""
     message = db.get(Message, message_id)
     if message is None:
         raise HTTPException(404, "Сообщение не найдено")
     message.review = "approved" if data.action == "approve" else "rejected"
     message.reviewed_at = utcnow()
+    message.reviewed_by = client_id
     db.commit()
 
     out = MessageOut.model_validate(message)
@@ -131,7 +152,7 @@ async def review_message(message_id: int, data: ReviewIn, db: Session = Depends(
 
 
 @router.get("/streams/{stream_id}/stats", response_model=StreamStats)
-def stream_stats(stream_id: int, db: Session = Depends(get_db)):
+def stream_stats(stream_id: int, db: Session = Depends(get_db), _=Depends(track_client)):
     get_stream(db, stream_id)
     base = select(func.count(Message.id)).where(Message.stream_id == stream_id)
 

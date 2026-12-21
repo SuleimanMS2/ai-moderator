@@ -96,8 +96,8 @@ def test_admin_overview_counts_users_and_words(client, stream_id):
     post(client, stream_id, "Всем привет", **{"X-Client-Id": "browser-1"})
 
     data = client.get("/api/admin/overview", headers=ADMIN).json()
-    assert data["users"]["total"] == 2
-    assert data["users"]["online"] == 2
+    assert data["users"]["panel"] == 2
+    assert data["users"]["api"] == 1  # фикстура stream_id ходила в API без X-Client-Id
     assert data["messages"]["total"] == 3
     assert data["messages"]["hidden"] == 2
     assert data["top_words"][0] == {"word": "дурак", "count": 2}
@@ -114,3 +114,31 @@ def test_admin_manages_words(client, stream_id):
 
     client.delete(f"/api/admin/words/{r.json()['id']}", headers=ADMIN)
     assert post(client, stream_id, "продаю кирпичи").json()["decision"] == "allow"
+
+
+def test_admin_sees_who_tried_what(client, stream_id):
+    panel = {"X-Client-Id": "browser-1", "User-Agent": "Mozilla/5.0 (Windows NT 10.0) Chrome/130"}
+    client.post("/api/messages", json={"stream_id": stream_id, "author": "А", "text": "Привет", "source": "demo"}, headers=panel)
+    msg = client.post(
+        "/api/messages", json={"stream_id": stream_id, "author": "А", "text": "Вы идиоты", "source": "panel"}, headers=panel
+    ).json()
+    client.post(f"/api/messages/{msg['id']}/review", json={"action": "approve"}, headers=panel)
+    client.post("/api/streams", json={"title": "Мой эфир"}, headers=panel)
+    post(client, stream_id, "Сообщение через API")  # без X-Client-Id
+
+    visitors = {v["id"]: v for v in client.get("/api/admin/visitors", headers=ADMIN).json()}
+    me = visitors["browser-1"]
+    assert me["kind"] == "panel"
+    assert "Chrome" in me["user_agent"]
+    assert (me["demo"], me["manual"], me["api"]) == (1, 1, 0)
+    assert me["reviews"] == 1
+    assert me["streams_created"] == 1
+
+    api_user = next(v for v in visitors.values() if v["kind"] == "api")
+    assert api_user["id"].startswith("api-")
+    assert api_user["api"] == 1
+
+    detail = client.get("/api/admin/visitors/browser-1", headers=ADMIN).json()
+    assert [m["text"] for m in detail["messages"]] == ["Вы идиоты", "Привет"]
+    assert detail["reviews"][0]["review"] == "approved"
+    assert client.get("/api/admin/visitors/nobody", headers=ADMIN).status_code == 404

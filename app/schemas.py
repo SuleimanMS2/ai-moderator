@@ -22,6 +22,8 @@ class MessageIn(BaseModel):
     stream_id: int
     author: str = Field(min_length=1, max_length=100)
     text: str = Field(min_length=1, max_length=2000)
+    # Откуда сообщение: demo (демо-режим панели), panel (написали в панели), api (внешняя система)
+    source: Literal["demo", "panel", "api"] = "api"
 
 
 class MessageOut(UtcModel):
@@ -38,6 +40,7 @@ class MessageOut(UtcModel):
     review: str | None
     reviewed_at: datetime | None
     visible: bool
+    source: str
     created_at: datetime
 
 

@@ -30,12 +30,25 @@ const DEMO = [
   ['Никита', 'Спасибо за эфир, очень полезно!'],
 ];
 
+// Готовые примеры для кнопок «Быстрый тест»
+const QUICK = [
+  { label: 'Вопрос', text: 'Как написать первое сообщение клиенту, чтобы он ответил?' },
+  { label: 'Спам', text: 'Зарабатывай от 500$ в день, подробности в лс' },
+  { label: 'Ссылка', text: 'Смотрите тут лучший курс: www.promo-kurs.example' },
+  { label: 'Оскорбление', text: 'Спикер дурак, ничего не понимает' },
+  { label: 'Угроза', text: 'Я найду тебя и убью' },
+  { label: 'Капс', text: 'ПОЧЕМУ НИЧЕГО НЕ ГРУЗИТСЯ ОТВЕТЬТЕ' },
+  { label: 'Не по теме', text: 'Кто смотрел вчера футбол?' },
+  { label: 'Сарказм', text: 'Ну конечно, отличный совет, особенно когда денег нет' },
+];
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 createApp({
   data() {
     return {
-      TAG, CATEGORY,
+      TAG, CATEGORY, QUICK,
+      showGuide: !localStorage.guideClosed,
       streams: [], streamId: null, messages: [], lastId: null,
       stats: { total: 0, allowed: 0, hidden: 0, pending: 0, by_ai: 0 },
       mode: 'poll', ws: null, pollTimer: null, statsTimer: null,
@@ -121,17 +134,23 @@ createApp({
     },
 
     // ---- Сообщения ----
-    async send(author, text) {
+    // source: demo (демо-режим) или panel (написал сам) — владелец видит это в админке
+    async send(author, text, source) {
       const headers = this.apiKey ? { 'X-Anthropic-Key': this.apiKey } : {};
-      const m = await api('/api/messages', { method: 'POST', body: { stream_id: this.streamId, author, text }, headers });
+      const body = { stream_id: this.streamId, author, text, source };
+      const m = await api('/api/messages', { method: 'POST', body, headers });
       this.upsert(m);
     },
     async sendOwn() {
       const text = this.form.text.trim();
       if (!text) return;
       this.form.text = '';
-      try { await this.send(this.form.author, text); } catch (e) { this.say(e.message); }
+      try { await this.send(this.form.author, text, 'panel'); } catch (e) { this.say(e.message); }
     },
+    async sendQuick(text) {
+      try { await this.send(this.form.author, text, 'panel'); } catch (e) { this.say(e.message); }
+    },
+    closeGuide() { this.showGuide = false; localStorage.guideClosed = '1'; },
     async review(m, action) {
       try { this.upsert(await api(`/api/messages/${m.id}/review`, { method: 'POST', body: { action } })); }
       catch (e) { this.say(e.message); }
@@ -143,7 +162,7 @@ createApp({
       while (this.demo) {
         const [author, text] = DEMO[this.demoIndex % DEMO.length];
         this.demoIndex++;
-        try { await this.send(author, text); } catch (e) { this.say(e.message); this.demo = false; }
+        try { await this.send(author, text, 'demo'); } catch (e) { this.say(e.message); this.demo = false; }
         await sleep(1500);
       }
     },

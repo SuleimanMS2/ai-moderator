@@ -23,6 +23,7 @@ class Stream(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     title: Mapped[str] = mapped_column(String(200))
     topic: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[str | None] = mapped_column(String(64), nullable=True)  # id посетителя
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     messages: Mapped[list["Message"]] = relationship(back_populates="stream")
@@ -49,8 +50,11 @@ class Message(Base):
     # Решение модератора-человека: None, approved (показать), rejected (скрыть)
     review: Mapped[str | None] = mapped_column(String(10), nullable=True)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    reviewed_by: Mapped[str | None] = mapped_column(String(64), nullable=True)  # id посетителя
 
-    client_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Кто и как отправил: demo (кнопка демо), panel (написал в панели), api (внешний вызов API)
+    source: Mapped[str] = mapped_column(String(10), default="api", server_default="api")
+    client_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
 
     stream: Mapped[Stream] = relationship(back_populates="messages")
@@ -77,10 +81,15 @@ class BannedWord(Base):
 
 
 class Client(Base):
-    """Браузер, который открывал панель. Нужен для счётчика «сколько людей пользуется»."""
+    """Посетитель: браузер с панелью (id из localStorage) или внешний клиент API (id по IP).
+
+    Нужен владельцу сервиса: сколько людей пользуется и как они пробовали MVP.
+    """
 
     __tablename__ = "clients"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(10), default="panel", server_default="panel")  # panel | api
+    user_agent: Mapped[str] = mapped_column(String(300), default="", server_default="")
     first_seen: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     last_seen: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)

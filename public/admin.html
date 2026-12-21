@@ -33,6 +33,18 @@ td.num,th.num{text-align:right}
 .word button{border:0;background:transparent;color:var(--mute);cursor:pointer;font-size:15px;line-height:1;padding:2px 6px;border-radius:10px}
 .word button:hover{color:var(--red)}
 .cat{color:var(--mute);font-size:13px;margin-top:10px;font-weight:700}
+.vis tbody tr{cursor:pointer}
+.vis tbody tr:hover,.vis tbody tr.sel{background:var(--panel2)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#4a557f;margin-right:6px}
+.dot.on{background:var(--teal)}
+.kind{font-size:11px;font-weight:700;border:1px solid var(--line);border-radius:6px;padding:0 6px;color:var(--mute)}
+.kind.api{color:var(--yel);border-color:var(--yel)}
+.scroll{overflow-x:auto}
+.detail{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
+@media(max-width:800px){.detail{grid-template-columns:1fr}}
+.dm{border-bottom:1px solid var(--line);padding:6px 0;font-size:14px}
+.dm small{color:var(--mute)}
+.dec-allow{color:var(--teal)}.dec-hide{color:var(--red)}.dec-escalate{color:var(--yel)}
 </style>
 </head>
 <body>
@@ -61,7 +73,7 @@ td.num,th.num{text-align:right}
 
     <div class="figs">
       <div class="fig"><b>{{ data.users.online }}</b><span>онлайн сейчас</span></div>
-      <div class="fig"><b>{{ data.users.total }}</b><span>пользователей всего</span></div>
+      <div class="fig"><b>{{ data.users.total }}</b><span>посетителей · {{ data.users.panel }} в панели, {{ data.users.api }} через API</span></div>
       <div class="fig"><b>{{ data.users.new_today }}</b><span>новых за сутки</span></div>
       <div class="fig"><b>{{ data.messages.total }}</b><span>сообщений · {{ data.messages.today }} за сутки</span></div>
       <div class="fig"><b class="c-hide">{{ data.messages.hidden }}</b><span>скрыто</span></div>
@@ -118,6 +130,50 @@ td.num,th.num{text-align:right}
               </tr>
             </tbody>
           </table>
+        </div>
+      </section>
+
+      <section class="col" style="grid-column:1/-1" aria-labelledby="h-vis">
+        <div class="ch"><h2 id="h-vis">Посетители: кто и как пробовал</h2><span class="cnt">{{ visitors.length }}</span></div>
+        <div class="body">
+          <p class="empty" v-if="!visitors.length">Пока никто не заходил</p>
+          <div class="scroll" v-else>
+            <table class="vis">
+              <thead><tr>
+                <th>Посетитель</th><th>Тип</th><th>Первый визит</th><th>Последний</th>
+                <th class="num">Демо</th><th class="num">Писал сам</th><th class="num">Через API</th>
+                <th class="num">Проверено ИИ</th><th class="num">Решения</th><th class="num">Эфиры</th>
+              </tr></thead>
+              <tbody>
+                <tr v-for="v in visitors" :key="v.id" :class="{sel: selected === v.id}" tabindex="0"
+                    @click="openVisitor(v)" @keydown.enter="openVisitor(v)">
+                  <td><span class="dot" :class="{on: v.online}" :title="v.online ? 'онлайн' : 'офлайн'"></span>{{ browser(v.user_agent) }} <small class="sub">#{{ v.id.slice(-6) }}</small></td>
+                  <td><span class="kind" :class="v.kind">{{ v.kind === 'api' ? 'API' : 'Панель' }}</span></td>
+                  <td>{{ dt(v.first_seen) }}</td><td>{{ dt(v.last_seen) }}</td>
+                  <td class="num">{{ v.demo }}</td><td class="num">{{ v.manual }}</td><td class="num">{{ v.api }}</td>
+                  <td class="num">{{ v.ai_checks }}</td><td class="num">{{ v.reviews }}</td><td class="num">{{ v.streams_created }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="detail" v-if="detail">
+            <div>
+              <h2>Сообщения посетителя</h2>
+              <p class="empty" v-if="!detail.messages.length">Не писал</p>
+              <div class="dm" v-for="m in detail.messages" :key="m.id">
+                <small>{{ dt(m.created_at) }} · {{ SOURCE[m.source] }} · {{ m.checked_by === 'ai' ? 'ИИ' : 'правила' }}</small><br>
+                <b :class="'dec-' + m.decision">{{ DECISION[m.decision] }}</b> {{ m.text }}
+              </div>
+            </div>
+            <div>
+              <h2>Его решения как модератора</h2>
+              <p class="empty" v-if="!detail.reviews.length">Решений не принимал</p>
+              <div class="dm" v-for="m in detail.reviews" :key="m.id">
+                <small>Система: {{ DECISION[m.decision] }}</small><br>
+                <b>{{ m.review === 'approved' ? 'Показал' : 'Скрыл' }}:</b> {{ m.text }}
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
