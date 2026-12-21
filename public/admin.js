@@ -3,7 +3,7 @@ const { createApp } = Vue;
 
 const CATEGORY = { insult: 'Оскорбления', spam: 'Спам, реклама', off_topic: 'Не по теме', dangerous: 'Опасное' };
 const DECISION = { allow: 'Показано', hide: 'Скрыто', escalate: 'Модератору' };
-const SOURCE = { demo: 'демо', panel: 'написал сам', api: 'через API' };
+const SOURCE = { demo: 'демо', panel: 'написал сам', api: 'через API', zoom: 'из Zoom' };
 
 // Коротко о браузере: «Chrome · Windows», «curl»
 function browser(ua) {

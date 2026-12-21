@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
 from app.db import init_db
-from app.routers import admin, api
+from app.routers import admin, api, zoom
 
 PUBLIC = Path(__file__).resolve().parent.parent / "public"
 
@@ -24,6 +24,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="AI-модератор эфиров", version="1.0.0", lifespan=lifespan)
 app.include_router(api.router)
 app.include_router(admin.router)
+app.include_router(zoom.router)
 
 
 @app.get("/api/health")

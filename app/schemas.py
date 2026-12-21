@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_serializer
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
 
 class UtcModel(BaseModel):
@@ -41,6 +41,7 @@ class MessageOut(UtcModel):
     reviewed_at: datetime | None
     visible: bool
     source: str
+    external_action: str | None
     created_at: datetime
 
 
@@ -51,12 +52,23 @@ class ReviewIn(BaseModel):
 class StreamIn(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     topic: str = Field(default="", max_length=2000)
+    zoom_meeting_id: str | None = Field(default=None, max_length=20)
+
+    @field_validator("zoom_meeting_id")
+    @classmethod
+    def digits_only(cls, value: str | None) -> str | None:
+        # В Zoom ID пишут с пробелами: "857 4635 2411"
+        value = (value or "").replace(" ", "").replace("-", "")
+        if value and not value.isdigit():
+            raise ValueError("ID встречи Zoom состоит из цифр")
+        return value or None
 
 
 class StreamOut(UtcModel):
     id: int
     title: str
     topic: str
+    external_id: str | None
     created_at: datetime
 
 

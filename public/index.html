@@ -27,6 +27,8 @@
 .why{color:var(--mute);font-size:13px;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
 .by{font-size:11px;font-weight:700;border:1px solid var(--line);border-radius:6px;padding:0 6px}
 .by.ai{color:var(--blue);border-color:var(--blue)}
+.by.zoom{color:#7fb5ff;border-color:#7fb5ff}
+.ext{font-size:12px;font-weight:700;color:var(--teal)}.ext.bad{color:var(--yel)}
 .acts{display:flex;gap:6px;margin-top:6px}
 .reviewed{font-size:12px;color:var(--mute)}
 .say{display:flex;gap:8px;padding:0 10px 10px}
@@ -77,6 +79,7 @@
       <li>Проверьте сами: напишите сообщение внизу чата или нажмите готовый пример («Спам», «Угроза»…).</li>
       <li>Нужна проверка через ИИ? <b>«Подключить Claude»</b> и вставьте свой ключ. Без ключа работают правила.</li>
       <li>Своя тема эфира: <b>«Новый эфир»</b>. По теме ИИ понимает, какие сообщения не по теме.</li>
+      <li>Модерация чата Zoom-встречи: <a href="/zoom.html">как подключить Zoom</a>.</li>
     </ol>
     <p class="sub">Для разработчиков: API и документация на странице <a href="/docs">/docs</a>, сообщение отправляется через <code>POST /api/messages</code>.</p>
     <button class="btn sm" type="button" style="margin-top:10px" @click="closeGuide">Понятно</button>
@@ -100,8 +103,10 @@
             <div class="mh"><b>{{ m.author }}</b><time>{{ time(m.created_at) }}</time><span class="tag">{{ TAG[m.decision] }}</span></div>
             <p class="tx">{{ m.text }}</p>
             <div class="why">
+              <span class="by zoom" v-if="m.source === 'zoom'">Zoom</span>
               <span class="by" :class="m.checked_by">{{ m.checked_by === 'ai' ? 'ИИ' : 'Правила' }}</span>
               <span>{{ m.reason }}</span><span>· {{ Math.round(m.confidence * 100) }}%</span>
+              <span class="ext" :class="{bad: m.external_action !== 'deleted'}" v-if="m.external_action">{{ EXTERNAL[m.external_action] }}</span>
             </div>
             <div class="acts" v-if="!m.review">
               <button class="btn sm ghost" type="button" v-if="!m.visible" @click="review(m, 'approve')">Показать</button>
@@ -157,7 +162,7 @@
     </div>
   </main>
 
-  <p class="band foot">Демо: сообщения и имена вымышлены. Документация API: <a href="/docs">/docs</a></p>
+  <p class="band foot">Демо: сообщения и имена вымышлены. Документация API: <a href="/docs">/docs</a> · <a href="/zoom.html">Подключить Zoom</a></p>
 
   <dialog ref="keyDialog">
     <form method="dialog" @submit="saveKey">
@@ -180,6 +185,9 @@
       <input id="ns-title" v-model="newStream.title" maxlength="200" required>
       <label for="ns-topic">Тема (по ней ИИ понимает, что сообщение не по теме)</label>
       <textarea id="ns-topic" v-model="newStream.topic" rows="3" maxlength="2000"></textarea>
+      <label for="ns-zoom">ID встречи Zoom (необязательно)</label>
+      <input id="ns-zoom" v-model="newStream.zoom_meeting_id" placeholder="857 4635 2411" maxlength="20" inputmode="numeric">
+      <p class="sub">Сообщения из чата этой встречи попадут в эфир. Как подключить Zoom: <a href="/zoom.html">инструкция</a>.</p>
       <div class="row" style="margin-top:14px">
         <button class="btn" type="submit">Создать</button>
         <button class="btn ghost" type="button" @click="$refs.newStream.close()">Отмена</button>

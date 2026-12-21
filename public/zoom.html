@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Подключение Zoom · AI-модератор эфиров</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700;800&family=Red+Hat+Text:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+<style>
+main{max-width:860px}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin:0 0 12px}
+.step h2{display:flex;gap:10px;align-items:baseline}
+.step h2 span{color:var(--blue);font-size:15px}
+.step ol,.step ul{margin:8px 0 0;padding-left:22px}
+.step li{margin:4px 0}
+code{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:13px;overflow-wrap:anywhere}
+.url{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.url code{font-size:14px;padding:6px 10px}
+.status{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px}
+.warn{border-color:var(--yel)}
+.flow{color:var(--mute);font-size:14px}
+</style>
+</head>
+<body>
+<header class="band top">
+  <div>
+    <h1>Подключение Zoom</h1>
+    <p class="sub">Сообщения из чата Zoom-встречи проверяются автоматически, нарушения удаляются из чата.</p>
+  </div>
+  <div class="ctrl"><a class="btn ghost" href="/" style="display:inline-flex;align-items:center;text-decoration:none">← Панель модератора</a></div>
+</header>
+
+<main class="band" id="zoom">
+  <p class="flow"><b>Как это работает:</b> участник пишет в чат Zoom → Zoom отправляет сообщение на наш сервер (вебхук) →
+    сервер проверяет его → сообщение появляется в панели модератора → если это нарушение, сервер удаляет его из чата Zoom
+    через Zoom API. Кнопка «Скрыть» в панели тоже удаляет сообщение в Zoom.</p>
+
+  <section class="step">
+    <h2>Состояние сервера</h2>
+    <div class="status">
+      <span class="chip" :class="status.webhook_ready ? 'ok' : 'warn'"><i></i>Приём сообщений: {{ status.webhook_ready ? 'настроен' : 'нет ZOOM_WEBHOOK_SECRET' }}</span>
+      <span class="chip" :class="status.delete_ready ? 'ok' : 'warn'"><i></i>Удаление в Zoom: {{ status.delete_ready ? 'настроено' : 'нет ключей Zoom API' }}</span>
+    </div>
+  </section>
+
+  <section class="step warn">
+    <h2><span>Шаг 0</span> Что нужно заранее</h2>
+    <ul>
+      <li>Аккаунт Zoom с правами администратора (владелец или админ аккаунта).</li>
+      <li>Функция <b>«In-meeting chat DLP integration»</b>. Без неё Zoom не отправляет сообщения чата и не даёт их удалять.
+        Zoom включает её только по запросу: напишите в поддержку Zoom
+        (<a href="https://support.zoom.com" target="_blank" rel="noopener">support.zoom.com</a>):
+        «Please enable In-meeting chat DLP integration for our account. We need the meeting.chat_message_sent webhook
+        and the Delete live meeting message API».</li>
+    </ul>
+  </section>
+
+  <section class="step">
+    <h2><span>Шаг 1</span> Создать приложение в Zoom</h2>
+    <ol>
+      <li>Откройте <a href="https://marketplace.zoom.us" target="_blank" rel="noopener">marketplace.zoom.us</a> и войдите в аккаунт.</li>
+      <li><b>Develop → Build App → Server-to-Server OAuth App</b>, название, например, «AI Moderator».</li>
+      <li>На вкладке <b>App Credentials</b> будут <b>Account ID</b>, <b>Client ID</b> и <b>Client Secret</b>.</li>
+      <li>На вкладке <b>Information</b> заполните обязательные поля (название компании, контакт).</li>
+    </ol>
+  </section>
+
+  <section class="step">
+    <h2><span>Шаг 2</span> Ключи на сервер</h2>
+    <p>Добавьте переменные окружения сервера (Vercel: Settings → Environment Variables) и сделайте redeploy:</p>
+    <ul>
+      <li><code>ZOOM_ACCOUNT_ID</code>, <code>ZOOM_CLIENT_ID</code>, <code>ZOOM_CLIENT_SECRET</code>: со страницы App Credentials;</li>
+      <li><code>ZOOM_WEBHOOK_SECRET</code>: <b>Secret Token</b> со страницы Feature (шаг 3).</li>
+    </ul>
+  </section>
+
+  <section class="step">
+    <h2><span>Шаг 3</span> Подписка на сообщения чата</h2>
+    <ol>
+      <li>Вкладка <b>Feature</b>: скопируйте <b>Secret Token</b> в <code>ZOOM_WEBHOOK_SECRET</code> (шаг 2).</li>
+      <li>Включите <b>Event Subscriptions → Add New Event Subscription</b>.</li>
+      <li>В <b>Event notification endpoint URL</b> вставьте адрес:
+        <div class="url"><code>{{ webhookUrl }}</code><button class="btn sm ghost" type="button" @click="copy">{{ copied ? 'Скопировано' : 'Скопировать' }}</button></div>
+      </li>
+      <li><b>Add Events → Meeting → In-meeting chat message received</b> (<code>meeting.chat_message_sent</code>).</li>
+      <li>Нажмите <b>Validate</b>. Сервер ответит Zoom автоматически, если Secret Token уже на сервере.</li>
+    </ol>
+  </section>
+
+  <section class="step">
+    <h2><span>Шаг 4</span> Права (Scopes) и активация</h2>
+    <ol>
+      <li>Вкладка <b>Scopes → Add Scopes</b>: <code>meeting:read:chat_message:admin</code> (читать чат) и
+        <code>meeting:delete:live_meeting_chat_message:admin</code> (удалять сообщения).</li>
+      <li>Вкладка <b>Activation → Activate your app</b>.</li>
+    </ol>
+  </section>
+
+  <section class="step">
+    <h2><span>Шаг 5</span> Проверка</h2>
+    <ol>
+      <li>Запустите встречу в Zoom.</li>
+      <li>Необязательно: в панели нажмите «Новый эфир», укажите тему и ID встречи. Иначе эфир для встречи создастся сам.</li>
+      <li>Напишите в чат Zoom, например, «ты дурак». Через пару секунд сообщение исчезнет из чата, а в панели появится с отметками <b>Zoom</b> и <b>«Удалено в Zoom»</b>.</li>
+    </ol>
+    <p class="sub">Ограничение Zoom: остановить сообщение до показа нельзя, оно видно 1–2 секунды до удаления. Полная предмодерация возможна в чате самой платформы через <code>POST /api/messages</code>.</p>
+  </section>
+
+  <section class="step">
+    <h2>Проверка без Zoom</h2>
+    <p>Скрипт отправляет на сервер запрос, такой же, как присылает Zoom, с правильной подписью:</p>
+    <p><code>python scripts/zoom_simulate.py --url {{ origin }} --secret ВАШ_SECRET_TOKEN --text "ты дурак"</code></p>
+  </section>
+</main>
+
+<script src="https://unpkg.com/vue@3.5/dist/vue.global.prod.js"></script>
+<script src="/api.js"></script>
+<script>
+Vue.createApp({
+  data() {
+    return { status: { webhook_ready: false, delete_ready: false, webhook_path: '/api/integrations/zoom/webhook' }, copied: false, origin: location.origin };
+  },
+  computed: { webhookUrl() { return location.origin + this.status.webhook_path; } },
+  async mounted() { this.status = await api('/api/integrations/zoom/status'); },
+  methods: {
+    async copy() { await navigator.clipboard.writeText(this.webhookUrl); this.copied = true; setTimeout(() => (this.copied = false), 2000); },
+  },
+}).mount('#zoom');
+</script>
+</body>
+</html>

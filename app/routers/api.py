@@ -3,13 +3,13 @@
 import hashlib
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.models import BannedWord, Client, Message, Stream, utcnow
-from app.moderation import moderate
+from app.moderation import Verdict, moderate
 from app.realtime import manager
 from app.schemas import MessageIn, MessageOut, ReviewIn, StreamIn, StreamOut, StreamStats
 
@@ -57,6 +57,35 @@ def get_stream(db: Session, stream_id: int) -> Stream:
     return stream
 
 
+def load_words(db: Session) -> dict[str, str]:
+    return {w.word: w.category for w in db.scalars(select(BannedWord))}
+
+
+async def store_message(db: Session, stream: Stream, author: str, text: str, verdict: Verdict, **extra) -> Message:
+    """Сохраняет сообщение с решением и сразу рассылает его панелям эфира."""
+    message = Message(
+        stream_id=stream.id,
+        author=author,
+        text=text,
+        decision=verdict.decision,
+        category=verdict.category,
+        reason=verdict.reason,
+        confidence=verdict.confidence,
+        checked_by=verdict.checked_by,
+        matched_words=",".join(verdict.matched_words),
+        **extra,
+    )
+    db.add(message)
+    db.commit()
+    await broadcast_message(message)
+    return message
+
+
+async def broadcast_message(message: Message, event: str = "message") -> None:
+    out = MessageOut.model_validate(message)
+    await manager.broadcast(message.stream_id, {"type": event, "data": out.model_dump(mode="json")})
+
+
 # ---------- Эфиры ----------
 
 
@@ -67,7 +96,11 @@ def list_streams(db: Session = Depends(get_db), _=Depends(track_client)):
 
 @router.post("/streams", response_model=StreamOut, status_code=201)
 def create_stream(data: StreamIn, db: Session = Depends(get_db), client_id: str = Depends(track_client)):
-    stream = Stream(title=data.title, topic=data.topic, created_by=client_id)
+    """Новый эфир. Если указан ID встречи Zoom, сообщения из её чата попадут сюда."""
+    external_id = f"zoom:{data.zoom_meeting_id}" if data.zoom_meeting_id else None
+    if external_id and db.scalar(select(Stream.id).where(Stream.external_id == external_id)):
+        raise HTTPException(409, "Эфир для этой Zoom-встречи уже есть")
+    stream = Stream(title=data.title, topic=data.topic, created_by=client_id, external_id=external_id)
     db.add(stream)
     db.commit()
     return stream
@@ -89,29 +122,11 @@ async def create_message(
     для этого запроса и нигде не сохраняется.
     """
     stream = get_stream(db, data.stream_id)
-    words = {w.word: w.category for w in db.scalars(select(BannedWord))}
+    words = load_words(db)
 
     verdict = await moderate(data.text, stream.topic, words, x_anthropic_key)
-
-    message = Message(
-        stream_id=stream.id,
-        author=data.author,
-        text=data.text,
-        decision=verdict.decision,
-        category=verdict.category,
-        reason=verdict.reason,
-        confidence=verdict.confidence,
-        checked_by=verdict.checked_by,
-        matched_words=",".join(verdict.matched_words),
-        source=data.source,
-        client_id=client_id,
-    )
-    db.add(message)
-    db.commit()
-
-    out = MessageOut.model_validate(message)
-    await manager.broadcast(stream.id, {"type": "message", "data": out.model_dump(mode="json")})
-    return out
+    message = await store_message(db, stream, data.author, data.text, verdict, source=data.source, client_id=client_id)
+    return MessageOut.model_validate(message)
 
 
 @router.get("/streams/{stream_id}/messages", response_model=list[MessageOut])
@@ -132,7 +147,11 @@ def list_messages(
 
 @router.post("/messages/{message_id}/review", response_model=MessageOut)
 async def review_message(
-    message_id: int, data: ReviewIn, db: Session = Depends(get_db), client_id: str = Depends(track_client)
+    message_id: int,
+    data: ReviewIn,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
+    client_id: str = Depends(track_client),
 ):
     """Решение модератора: approve показывает сообщение, reject скрывает."""
     message = db.get(Message, message_id)
@@ -143,9 +162,13 @@ async def review_message(
     message.reviewed_by = client_id
     db.commit()
 
-    out = MessageOut.model_validate(message)
-    await manager.broadcast(message.stream_id, {"type": "review", "data": out.model_dump(mode="json")})
-    return out
+    if message.source == "zoom" and data.action == "reject":
+        from app.routers.zoom import delete_after_review  # импорт здесь: иначе циклический импорт
+
+        background.add_task(delete_after_review, message.id)
+
+    await broadcast_message(message, event="review")
+    return MessageOut.model_validate(message)
 
 
 # ---------- Статистика эфира ----------

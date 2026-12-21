@@ -24,6 +24,8 @@ class Stream(Base):
     title: Mapped[str] = mapped_column(String(200))
     topic: Mapped[str] = mapped_column(Text, default="")
     created_by: Mapped[str | None] = mapped_column(String(64), nullable=True)  # id посетителя
+    # Связь с внешней платформой, например "zoom:85746352411" (ID встречи Zoom)
+    external_id: Mapped[str | None] = mapped_column(String(100), nullable=True, unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     messages: Mapped[list["Message"]] = relationship(back_populates="stream")
@@ -52,8 +54,11 @@ class Message(Base):
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     reviewed_by: Mapped[str | None] = mapped_column(String(64), nullable=True)  # id посетителя
 
-    # Кто и как отправил: demo (кнопка демо), panel (написал в панели), api (внешний вызов API)
+    # Кто и как отправил: demo (кнопка демо), panel (написал в панели), api (внешний вызов API), zoom
     source: Mapped[str] = mapped_column(String(10), default="api", server_default="api")
+    # ID сообщения во внешней платформе (Zoom message_id) и что мы там сделали
+    external_id: Mapped[str | None] = mapped_column(String(100), nullable=True, unique=True)
+    external_action: Mapped[str | None] = mapped_column(String(30), nullable=True)  # deleted | delete_failed | not_connected
     client_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
 

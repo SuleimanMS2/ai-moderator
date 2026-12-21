@@ -21,6 +21,13 @@ class Settings(BaseSettings):
     moderator_model: str = "claude-opus-5-5"
     admin_token: str = ""
 
+    # Zoom (необязательно). Secret Token из раздела Event Subscriptions приложения Zoom
+    zoom_webhook_secret: str = ""
+    # Server-to-Server OAuth приложение Zoom: нужно, чтобы удалять сообщения из чата
+    zoom_account_id: str = ""
+    zoom_client_id: str = ""
+    zoom_client_secret: str = ""
+
     @field_validator("database_url")
     @classmethod
     def use_psycopg_driver(cls, url: str) -> str:

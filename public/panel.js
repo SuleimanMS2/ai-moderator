@@ -2,6 +2,11 @@
 const { createApp } = Vue;
 
 const TAG = { allow: 'Показано', hide: 'Скрыто', escalate: 'Модератору' };
+const EXTERNAL = {
+  deleted: 'Удалено в Zoom',
+  delete_failed: 'Zoom: удалить не удалось',
+  not_connected: 'Zoom API не подключён: удалите вручную',
+};
 const CATEGORY = { ok: 'Норма', insult: 'Оскорбление', spam: 'Спам', off_topic: 'Не по теме', dangerous: 'Опасно' };
 
 // Сообщения для демо-режима: обычные вопросы, спам, оскорбления, опасное и болтовня не по теме
@@ -47,7 +52,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 createApp({
   data() {
     return {
-      TAG, CATEGORY, QUICK,
+      TAG, CATEGORY, QUICK, EXTERNAL,
       showGuide: !localStorage.guideClosed,
       streams: [], streamId: null, messages: [], lastId: null,
       stats: { total: 0, allowed: 0, hidden: 0, pending: 0, by_ai: 0 },
@@ -56,7 +61,7 @@ createApp({
       apiKey: localStorage.anthropicKey || '', keyInput: '',
       aiOnServer: false, serverModel: '',
       form: { author: 'Гость', text: '' },
-      newStream: { title: '', topic: '' },
+      newStream: { title: '', topic: '', zoom_meeting_id: '' },
       toast: '',
     };
   },
@@ -180,7 +185,7 @@ createApp({
         const s = await api('/api/streams', { method: 'POST', body: this.newStream });
         this.streams.unshift(s);
         this.streamId = s.id;
-        this.newStream = { title: '', topic: '' };
+        this.newStream = { title: '', topic: '', zoom_meeting_id: '' };
         this.openStream();
       } catch (e) { this.say(e.message); }
     },
