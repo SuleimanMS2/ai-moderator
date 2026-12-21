@@ -142,3 +142,10 @@ def test_admin_sees_who_tried_what(client, stream_id):
     assert [m["text"] for m in detail["messages"]] == ["Вы идиоты", "Привет"]
     assert detail["reviews"][0]["review"] == "approved"
     assert client.get("/api/admin/visitors/nobody", headers=ADMIN).status_code == 404
+
+
+def test_pages_are_served(client):
+    assert "AI-модератор" in client.get("/").text
+    r = client.get("/admin", follow_redirects=False)
+    assert r.headers["location"] == "/admin.html"
+    assert "Админ-панель" in client.get("/admin").text

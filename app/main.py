@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
@@ -33,7 +33,8 @@ def health():
 
 @app.get("/admin", include_in_schema=False)
 def admin_page():
-    return FileResponse(PUBLIC / "admin.html")
+    # Сам файл отдаёт CDN (Vercel) или StaticFiles (локально)
+    return RedirectResponse("/admin.html")
 
 
 # Фронтенд (панель модератора и админка): статические файлы из public/.
