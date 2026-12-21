@@ -180,7 +180,8 @@ td.num,th.num{text-align:right}
       <section class="col" style="grid-column:1/-1">
         <div class="ch"><h2>Стоп-слова для проверки по правилам</h2><span class="cnt">{{ words.length }}</span></div>
         <div class="body">
-          <p class="sub">Слово ищется как начало слова: «идиот» найдёт и «идиоты». Изменения сразу работают в проверке.</p>
+          <p class="sub">Слово ищется как начало слова: «идиот» найдёт и «идиоты». Скрытое написание находится само:
+            д*рак, дурaк (латинская a), дууурак, д у р а к, 6лять, blyat. Добавлять такие варианты не нужно. Изменения сразу работают в проверке.</p>
           <template v-for="(label, key) in WORD_CATEGORY" :key="key">
             <div class="cat">{{ label }}</div>
             <div class="words">

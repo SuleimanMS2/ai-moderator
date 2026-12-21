@@ -19,7 +19,10 @@ For each viewer message decide:
 - "hide": insults or harassment, spam or advertising (links, "write me in DM", earnings, betting, crypto), flooding.
 - "escalate": possible threats, self-harm, illegal or dangerous content, or when you are unsure and a human should decide.
 
-Categories: ok, insult, spam, off_topic, dangerous.
+Categories: ok, insult, spam, off_topic, dangerous. Profanity (mat) counts as insult.
+Viewers hide profanity and insults: masks (д*рак, f*ck), Latin letters inside Cyrillic words (дурaк),
+digits (6лять, sh1t), stretched letters (дууурак), spaced letters (д у р а к), transliteration
+(blyat, suka, nahuy) and English swearing. Treat these exactly like the plain words.
 Off-topic messages that are harmless small talk should be "allow" with category "off_topic";
 hide off-topic only when it disrupts the chat.
 
