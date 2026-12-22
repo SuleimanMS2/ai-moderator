@@ -4,7 +4,7 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import settings
@@ -15,12 +15,22 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def make_engine(url: str):
     # SQLite по умолчанию запрещает работу из разных потоков, FastAPI же работает в нескольких.
-    connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
+    # Neon работает через пул соединений (pgbouncer): подготовленные запросы там отключаем.
+    connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {"prepare_threshold": None}
     return create_engine(url, connect_args=connect_args, pool_pre_ping=True)
 
 
 engine = make_engine(settings.database_url)
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+
+
+def startup_lock(connection) -> None:
+    """Если сервер стартует сразу в нескольких копиях, готовит базу одна, остальные ждут.
+
+    Блокировка PostgreSQL снимается сама в конце транзакции. SQLite это не нужно.
+    """
+    if connection.dialect.name == "postgresql":
+        connection.execute(text("SELECT pg_advisory_xact_lock(20261222)"))
 
 
 def get_db():
@@ -38,6 +48,7 @@ def run_migrations(bind_engine=None) -> None:
     cfg.set_main_option("script_location", str(ROOT / "alembic"))
     cfg.attributes["configure_logger"] = False
     with (bind_engine or engine).begin() as connection:
+        startup_lock(connection)
         cfg.attributes["connection"] = connection
         command.upgrade(cfg, "head")
 
@@ -63,4 +74,5 @@ def seed(db: Session) -> None:
 def init_db() -> None:
     run_migrations()
     with SessionLocal() as db:
+        startup_lock(db.connection())
         seed(db)

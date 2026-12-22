@@ -4,7 +4,8 @@ from pathlib import Path
 
 # Настройки читаются при импорте приложения, поэтому задаём их до импорта
 _tmp = Path(tempfile.mkdtemp()) / "test.db"
-os.environ["DATABASE_URL"] = f"sqlite:///{_tmp.as_posix()}"
+# TEST_DATABASE_URL: прогнать те же тесты на PostgreSQL. Только пустая тестовая база, таблицы удаляются!
+os.environ["DATABASE_URL"] = os.getenv("TEST_DATABASE_URL") or f"sqlite:///{_tmp.as_posix()}"
 os.environ["ADMIN_TOKEN"] = "test-token"
 os.environ["ANTHROPIC_API_KEY"] = ""  # тесты никогда не ходят в настоящий Claude API
 # Локальный .env не должен влиять на тесты: Zoom включаем только там, где нужно
