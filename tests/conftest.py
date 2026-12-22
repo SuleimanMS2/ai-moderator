@@ -8,9 +8,7 @@ _tmp = Path(tempfile.mkdtemp()) / "test.db"
 os.environ["DATABASE_URL"] = os.getenv("TEST_DATABASE_URL") or f"sqlite:///{_tmp.as_posix()}"
 os.environ["ADMIN_TOKEN"] = "test-token"
 os.environ["ANTHROPIC_API_KEY"] = ""  # тесты никогда не ходят в настоящий Claude API
-# Локальный .env не должен влиять на тесты: Zoom включаем только там, где нужно
-for name in ("ZOOM_WEBHOOK_SECRET", "ZOOM_ACCOUNT_ID", "ZOOM_CLIENT_ID", "ZOOM_CLIENT_SECRET"):
-    os.environ[name] = ""
+os.environ["SECRETS_KEY"] = ""  # локальный .env не должен влиять на тесты
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

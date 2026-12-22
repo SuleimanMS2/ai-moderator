@@ -5,7 +5,6 @@ const TAG = { allow: 'Показано', hide: 'Скрыто', escalate: 'Мод
 const EXTERNAL = {
   deleted: 'Удалено в Zoom',
   delete_failed: 'Zoom: удалить не удалось',
-  not_connected: 'Zoom API не подключён: удалите вручную',
 };
 const CATEGORY = { ok: 'Норма', insult: 'Оскорбление', spam: 'Спам', off_topic: 'Не по теме', dangerous: 'Опасно' };
 
@@ -67,7 +66,8 @@ createApp({
       apiKey: localStorage.anthropicKey || '', keyInput: '',
       aiOnServer: false, serverModel: '',
       form: { author: 'Гость', text: '' },
-      newStream: { title: '', topic: '', zoom_meeting_id: '' },
+      newStream: { title: '', topic: '', zoom_meeting: '' },
+      zoomKey: localStorage.zoomKey || '',
       toast: '',
     };
   },
@@ -81,15 +81,28 @@ createApp({
     this.aiOnServer = health.ai_on_server;
     this.serverModel = health.model;
     this.streams = await api('/api/streams');
-    this.streamId = this.streams.length ? this.streams[this.streams.length - 1].id : null;  // демо-эфир
+    // Zoom подключён: открываем последнюю встречу школы. Иначе демо-эфир (самый первый)
+    const first = this.streams.find((s) => s.private) || this.streams[this.streams.length - 1];
+    this.streamId = first ? first.id : null;
     this.openStream();
     // Раз в минуту отмечаемся на сервере: так админка видит, сколько людей сейчас онлайн
-    setInterval(() => api('/api/streams').catch(() => {}), 60000);
+    // Если подключён Zoom, проверяем чаще: новая встреча должна открыться сама
+    setInterval(() => this.refreshStreams().catch(() => {}), this.zoomKey ? 10000 : 60000);
   },
   methods: {
     time(iso) { return new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' }); },
     say(text) { this.toast = text; setTimeout(() => (this.toast = ''), 2500); },
 
+    async refreshStreams() {
+      const known = new Set(this.streams.map((s) => s.id));
+      this.streams = await api('/api/streams');
+      const started = this.streams.find((s) => s.private && !known.has(s.id));
+      if (started && !this.demo) {
+        this.streamId = started.id;
+        this.say('Началась Zoom-встреча: чат открыт');
+        await this.openStream();
+      }
+    },
     async openStream() {
       this.closeLive();
       await this.loadMessages();
@@ -121,6 +134,7 @@ createApp({
       let opened = false;
       ws.onopen = () => {
         opened = true; this.mode = 'ws';
+        if (this.stream && this.stream.private) ws.send(this.zoomKey);  // закрытый эфир: показываем ключ доступа
         // Страховка: если сервер запущен в нескольких экземплярах (Vercel), событие из
         // другого экземпляра сюда не придёт. Поэтому изредка сверяемся с базой.
         this.stopPolling(); this.startPolling(10000);
@@ -191,7 +205,7 @@ createApp({
         const s = await api('/api/streams', { method: 'POST', body: this.newStream });
         this.streams.unshift(s);
         this.streamId = s.id;
-        this.newStream = { title: '', topic: '', zoom_meeting_id: '' };
+        this.newStream = { title: '', topic: '', zoom_meeting: '' };
         this.openStream();
       } catch (e) { this.say(e.message); }
     },

@@ -11,7 +11,7 @@ class ConnectionManager:
         self.connections: dict[int, set[WebSocket]] = defaultdict(set)
 
     async def connect(self, stream_id: int, ws: WebSocket) -> None:
-        await ws.accept()
+        """Соединение уже принято (ws.accept), добавляем его в рассылку."""
         self.connections[stream_id].add(ws)
 
     def disconnect(self, stream_id: int, ws: WebSocket) -> None:

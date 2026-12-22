@@ -24,11 +24,17 @@ class Stream(Base):
     title: Mapped[str] = mapped_column(String(200))
     topic: Mapped[str] = mapped_column(Text, default="")
     created_by: Mapped[str | None] = mapped_column(String(64), nullable=True)  # id посетителя
-    # Связь с внешней платформой, например "zoom:85746352411" (ID встречи Zoom)
+    # Связь с внешней платформой: "zoom:{id подключения}:{ID встречи}"
     external_id: Mapped[str | None] = mapped_column(String(100), nullable=True, unique=True)
+    # Закрытый эфир: виден только тем, у кого есть ключ этого подключения Zoom
+    zoom_connection_id: Mapped[int | None] = mapped_column(ForeignKey("zoom_connections.id"), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     messages: Mapped[list["Message"]] = relationship(back_populates="stream")
+
+    @property
+    def private(self) -> bool:
+        return self.zoom_connection_id is not None
 
 
 class Message(Base):
@@ -58,7 +64,7 @@ class Message(Base):
     source: Mapped[str] = mapped_column(String(10), default="api", server_default="api")
     # ID сообщения во внешней платформе (Zoom message_id) и что мы там сделали
     external_id: Mapped[str | None] = mapped_column(String(100), nullable=True, unique=True)
-    external_action: Mapped[str | None] = mapped_column(String(30), nullable=True)  # deleted | delete_failed | not_connected
+    external_action: Mapped[str | None] = mapped_column(String(30), nullable=True)  # deleted | delete_failed
     client_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
 
@@ -72,6 +78,26 @@ class Message(Base):
         if self.review == "rejected":
             return False
         return self.decision == "allow"
+
+
+class ZoomConnection(Base):
+    """Подключение Zoom одной школы: ключи её приложения Zoom и доступ к её эфирам."""
+
+    __tablename__ = "zoom_connections"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100))
+    access_hash: Mapped[str] = mapped_column(String(64), unique=True)  # хэш ключа доступа, сам ключ не храним
+    webhook_key: Mapped[str] = mapped_column(String(64), unique=True)  # случайная часть адреса вебхука
+    account_id: Mapped[str] = mapped_column(String(100))
+    client_id: Mapped[str] = mapped_column(String(100))
+    client_secret_enc: Mapped[str] = mapped_column(Text)  # зашифровано, см. crypto.py
+    webhook_secret_enc: Mapped[str] = mapped_column(Text)  # зашифровано
+    created_by: Mapped[str | None] = mapped_column(String(64), nullable=True)  # id посетителя
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    validated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # Zoom подтвердил адрес
+    last_message_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_error: Mapped[str] = mapped_column(Text, default="", server_default="")  # последняя ошибка удаления
 
 
 class BannedWord(Base):

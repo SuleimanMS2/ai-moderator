@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
+from app.integrations.zoom import parse_meeting_id
+
 
 class UtcModel(BaseModel):
     """В базе время хранится в UTC без зоны, наружу отдаём с «+00:00»."""
@@ -52,16 +54,13 @@ class ReviewIn(BaseModel):
 class StreamIn(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     topic: str = Field(default="", max_length=2000)
-    zoom_meeting_id: str | None = Field(default=None, max_length=20)
+    # Ссылка на встречу Zoom или её ID: сообщения чата попадут в этот эфир
+    zoom_meeting: str | None = Field(default=None, max_length=500)
 
-    @field_validator("zoom_meeting_id")
+    @field_validator("zoom_meeting")
     @classmethod
-    def digits_only(cls, value: str | None) -> str | None:
-        # В Zoom ID пишут с пробелами: "857 4635 2411"
-        value = (value or "").replace(" ", "").replace("-", "")
-        if value and not value.isdigit():
-            raise ValueError("ID встречи Zoom состоит из цифр")
-        return value or None
+    def to_meeting_id(cls, value: str | None) -> str | None:
+        return parse_meeting_id(value) if value and value.strip() else None
 
 
 class StreamOut(UtcModel):
@@ -69,7 +68,32 @@ class StreamOut(UtcModel):
     title: str
     topic: str
     external_id: str | None
+    private: bool  # эфир школы, виден только с её ключом
     created_at: datetime
+
+
+class ZoomConnectionIn(BaseModel):
+    """Ключи приложения Zoom (Server-to-Server OAuth)."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=100)
+    account_id: str = Field(min_length=5, max_length=100)
+    client_id: str = Field(min_length=5, max_length=100)
+    client_secret: str = Field(min_length=5, max_length=200)
+    webhook_secret: str = Field(min_length=5, max_length=200)  # Secret Token
+
+
+class ZoomConnectionOut(UtcModel):
+    name: str
+    webhook_path: str
+    api_ok: bool  # Zoom принял ключи
+    can_delete: bool  # есть право удалять сообщения
+    api_error: str
+    validated_at: datetime | None
+    last_message_at: datetime | None
+    last_error: str
+    access_key: str | None = None  # только при создании
 
 
 class StreamStats(BaseModel):

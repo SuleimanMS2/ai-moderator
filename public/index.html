@@ -52,7 +52,7 @@
       <button class="btn" :class="{on: demo}" type="button" @click="toggleDemo">{{ demo ? 'Остановить демо' : 'Запустить демо' }}</button>
       <label class="sr" for="stream">Эфир</label>
       <select id="stream" v-model.number="streamId" @change="openStream">
-        <option v-for="s in streams" :key="s.id" :value="s.id">{{ s.title }}</option>
+        <option v-for="s in streams" :key="s.id" :value="s.id">{{ s.private ? '🔒 ' : '' }}{{ s.title }}</option>
       </select>
       <button class="btn ghost" type="button" @click="$refs.newStream.showModal()">Новый эфир</button>
       <span class="chip" :class="mode === 'ws' ? 'ok' : 'warn'" :title="mode === 'ws' ? 'События приходят по WebSocket' : 'WebSocket недоступен, панель опрашивает сервер'">
@@ -60,6 +60,7 @@
       </span>
       <button class="btn ghost" type="button" @click="showGuide = !showGuide">Как пользоваться</button>
       <button class="btn ghost" type="button" @click="openKeyDialog">{{ apiKey ? 'Claude: свой ключ' : 'Подключить Claude' }}</button>
+      <a class="btn ghost" href="/zoom.html">{{ zoomKey ? 'Zoom: настройки' : 'Подключить Zoom' }}</a>
     </div>
   </header>
 
@@ -79,7 +80,7 @@
       <li>Проверьте сами: напишите сообщение внизу чата или нажмите готовый пример («Спам», «Угроза»…).</li>
       <li>Нужна проверка через ИИ? <b>«Подключить Claude»</b> и вставьте свой ключ. Без ключа работают правила.</li>
       <li>Своя тема эфира: <b>«Новый эфир»</b>. По теме ИИ понимает, какие сообщения не по теме.</li>
-      <li>Модерация чата Zoom-встречи: <a href="/zoom.html">как подключить Zoom</a>.</li>
+      <li>Модерация чата Zoom: <a href="/zoom.html"><b>«Подключить Zoom»</b></a>. Настройка один раз, дальше все встречи появляются в панели сами.</li>
     </ol>
     <p class="sub">Для разработчиков: API и документация на странице <a href="/docs">/docs</a>, сообщение отправляется через <code>POST /api/messages</code>.</p>
     <button class="btn sm" type="button" style="margin-top:10px" @click="closeGuide">Понятно</button>
@@ -185,9 +186,12 @@
       <input id="ns-title" v-model="newStream.title" maxlength="200" required>
       <label for="ns-topic">Тема (по ней ИИ понимает, что сообщение не по теме)</label>
       <textarea id="ns-topic" v-model="newStream.topic" rows="3" maxlength="2000"></textarea>
-      <label for="ns-zoom">ID встречи Zoom (необязательно)</label>
-      <input id="ns-zoom" v-model="newStream.zoom_meeting_id" placeholder="857 4635 2411" maxlength="20" inputmode="numeric">
-      <p class="sub">Сообщения из чата этой встречи попадут в эфир. Как подключить Zoom: <a href="/zoom.html">инструкция</a>.</p>
+      <template v-if="zoomKey">
+        <label for="ns-zoom">Ссылка на встречу Zoom или её ID (необязательно)</label>
+        <input id="ns-zoom" v-model="newStream.zoom_meeting" placeholder="https://zoom.us/j/85746352411 или 857 4635 2411" maxlength="500">
+        <p class="sub">Сообщения из чата этой встречи попадут в этот эфир. Он закрытый: его видят только люди с вашей секретной ссылкой.</p>
+      </template>
+      <p class="sub" v-else>Нужен чат Zoom? Сначала <a href="/zoom.html">подключите Zoom</a>.</p>
       <div class="row" style="margin-top:14px">
         <button class="btn" type="submit">Создать</button>
         <button class="btn ghost" type="button" @click="$refs.newStream.close()">Отмена</button>

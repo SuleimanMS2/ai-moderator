@@ -1,10 +1,10 @@
 """Имитация Zoom: отправляет на сервер сообщение чата так же, как это делает Zoom.
 
 Нужен, чтобы проверить подключение без настоящей Zoom-встречи.
-Секрет должен совпадать с ZOOM_WEBHOOK_SECRET на сервере.
+Адрес и Secret Token те же, что на странице /zoom.html.
 
 Пример:
-    python scripts/zoom_simulate.py --url http://localhost:8000 --secret my-secret --text "ты дурак"
+    python scripts/zoom_simulate.py --url http://localhost:8000/api/integrations/zoom/webhook/КЛЮЧ --secret my-secret --text "ты дурак"
 """
 
 import argparse
@@ -18,8 +18,8 @@ import uuid
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Отправить сообщение чата как Zoom")
-    parser.add_argument("--url", default="http://localhost:8000", help="адрес сервера")
-    parser.add_argument("--secret", required=True, help="ZOOM_WEBHOOK_SECRET сервера")
+    parser.add_argument("--url", required=True, help="ваш адрес вебхука со страницы /zoom.html")
+    parser.add_argument("--secret", required=True, help="Secret Token, который вы ввели на странице /zoom.html")
     parser.add_argument("--text", required=True, help="текст сообщения")
     parser.add_argument("--name", default="Участник Zoom", help="имя отправителя")
     parser.add_argument("--meeting-id", type=int, default=85746352411, help="ID встречи")
@@ -49,7 +49,7 @@ def main() -> None:
     signature = "v0=" + hmac.new(args.secret.encode(), f"v0:{timestamp}:".encode() + body, hashlib.sha256).hexdigest()
 
     request = urllib.request.Request(
-        args.url.rstrip("/") + "/api/integrations/zoom/webhook",
+        args.url,
         data=body,
         headers={"Content-Type": "application/json", "x-zm-signature": signature, "x-zm-request-timestamp": timestamp},
     )
